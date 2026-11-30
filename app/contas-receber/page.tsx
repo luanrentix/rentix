@@ -69,7 +69,7 @@ export default function ContasReceberPage() {
 
   // Filtros e Seleção em Lote
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("Open");
   const [selectedTenantId, setSelectedTenantId] = useState("all");
   const [selectedPropertyId, setSelectedPropertyId] = useState("all");
   const [periodShortcut, setPeriodShortcut] = useState<PeriodShortcut>("All");
@@ -332,7 +332,7 @@ export default function ContasReceberPage() {
 
   function handleResetFilters() {
     setSearch("");
-    setStatusFilter("All");
+    setStatusFilter("Open");
     setSelectedTenantId("all");
     setSelectedPropertyId("all");
     handlePeriodShortcutChange("All");
@@ -341,7 +341,7 @@ export default function ContasReceberPage() {
 
   const hasActiveFilters =
     Boolean(search) ||
-    statusFilter !== "All" ||
+    statusFilter !== "Open" ||
     selectedTenantId !== "all" ||
     selectedPropertyId !== "all" ||
     periodShortcut !== "All" ||
@@ -355,7 +355,11 @@ export default function ContasReceberPage() {
         return false;
       }
 
-      if (statusFilter !== "All" && charge.status !== statusFilter) {
+      if (statusFilter === "Open" && charge.status === "Paid") {
+        return false;
+      }
+
+      if (statusFilter !== "All" && statusFilter !== "Open" && charge.status !== statusFilter) {
         return false;
       }
 

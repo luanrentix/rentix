@@ -17,6 +17,7 @@ import { ResetTestDataDto } from './dto/reset-test-data.dto';
 import { UpdateAdminCompanyDto } from './dto/update-admin-company.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import { CreateErrorLogDto } from './dto/create-error-log.dto';
+import { DeleteCompanyDto } from './dto/delete-company.dto';
 import { SystemOwnerGuard } from './system-owner.guard';
 import { RateLimitGuard } from '../autenticacao/guards/rate-limit.guard';
 
@@ -82,6 +83,22 @@ export class AdminController {
     @Body() data: UpdateAdminCompanyDto,
   ) {
     return this.adminService.updateCompany(id, data, user.id);
+  }
+
+  @Get('empresas/:id/exclusao-previa')
+  @UseGuards(SystemOwnerGuard)
+  getCompanyDeletionPreview(@Param('id') id: string) {
+    return this.adminService.getCompanyDeletionPreview(id);
+  }
+
+  @Delete('empresas/:id')
+  @UseGuards(SystemOwnerGuard)
+  deleteCompany(
+    @CurrentUser() user: UsuarioAutenticado,
+    @Param('id') id: string,
+    @Body() data: DeleteCompanyDto,
+  ) {
+    return this.adminService.deleteCompany(user, id, data);
   }
 
   @Post('reset-test-data')

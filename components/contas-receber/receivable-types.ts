@@ -1,5 +1,5 @@
 export type ChargeStatus = "Pending" | "Paid" | "Overdue";
-export type StatusFilter = "All" | "Pending" | "Paid" | "Overdue";
+export type StatusFilter = "All" | "Open" | "Pending" | "Paid" | "Overdue";
 export type PeriodShortcut =
   | "CurrentMonth"
   | "CurrentQuarter"

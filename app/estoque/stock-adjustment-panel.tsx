@@ -9,9 +9,21 @@ type Mode = "ADD" | "REMOVE" | "SET";
 const modes: { value: Mode; label: string; icon: typeof Plus }[] = [{ value: "ADD", label: "Inclusão", icon: Plus }, { value: "REMOVE", label: "Retirada", icon: Minus }, { value: "SET", label: "Novo saldo", icon: Wrench }];
 const quantity = (value: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(value);
 const parse = (value: string) => Number(value.trim().replace(/\./g, "").replace(",", "."));
+const escapeDialogText = (value: string) =>
+  value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
 
 function confirmAdjustmentDialog(product: string, current: string, next: string, unit: string) {
   return new Promise<boolean>((resolve) => {
+    product = escapeDialogText(product);
+    current = escapeDialogText(current);
+    next = escapeDialogText(next);
+    unit = escapeDialogText(unit);
     const dialog = document.createElement("dialog");
     dialog.className = "fixed inset-0 z-[160] m-auto w-[min(92vw,440px)] rounded-3xl border border-slate-200 bg-white p-0 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-900";
     dialog.innerHTML = `<form method="dialog" class="p-6"><h2 class="text-lg font-black text-slate-950 dark:text-white">Confirmar ajuste de estoque</h2><p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Confira os dados antes de registrar a movimentação.</p><div class="mt-5 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800"><strong class="block text-slate-950 dark:text-white">${product}</strong><p class="mt-3 text-slate-600 dark:text-slate-300">Saldo atual: <b>${current} ${unit}</b></p><p class="mt-1 text-slate-600 dark:text-slate-300">Novo saldo: <b>${next} ${unit}</b></p></div><div class="mt-6 flex justify-end gap-2"><button value="cancel" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-600">Cancelar</button><button value="confirm" class="rounded-xl bg-[var(--primary-color)] px-4 py-2.5 text-sm font-black text-white">Confirmar ajuste</button></div></form>`;

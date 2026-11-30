@@ -1,17 +1,17 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
+import React, { useState } from "react";
 import {
   Building2,
   Mail,
   Phone,
-  Calendar,
   History,
   ChevronDown,
   MessageCircle,
   Clock,
   Sparkles,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
 import type {
   AdminCompany,
@@ -50,6 +50,7 @@ interface AdminCompaniesTableProps {
   ) => void;
   onQuickAction: (company: TrialCompany & { id: string }, action: QuickCommercialAction) => void;
   onOpenHistory: (company: AdminCompany) => void;
+  onDeleteCompany: (company: AdminCompany) => void;
 }
 
 export function AdminCompaniesTable({
@@ -62,8 +63,40 @@ export function AdminCompaniesTable({
   onUpdateCommercialStatus,
   onQuickAction,
   onOpenHistory,
+  onDeleteCompany,
 }: AdminCompaniesTableProps) {
   const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [actionMenuPosition, setActionMenuPosition] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+
+  function toggleActionMenu(
+    companyId: string,
+    isMenuOpen: boolean,
+    button: HTMLButtonElement,
+  ) {
+    if (isMenuOpen) {
+      setOpenActionId(null);
+      setActionMenuPosition(null);
+      return;
+    }
+
+    const rect = button.getBoundingClientRect();
+    const menuWidth = 224;
+    const menuHeight = 440;
+    const edge = 8;
+    const left = Math.max(edge, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - edge));
+    const openAbove = window.innerHeight - rect.bottom < menuHeight;
+
+    setActionMenuPosition(
+      openAbove
+        ? { left, bottom: Math.max(edge, window.innerHeight - rect.top + 6) }
+        : { left, top: Math.min(window.innerHeight - edge, rect.bottom + 6) },
+    );
+    setOpenActionId(companyId);
+  }
 
   if (isLoading) {
     return (
@@ -112,7 +145,7 @@ export function AdminCompaniesTable({
   }
 
   return (
-    <div className="hidden lg:block overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <div className="hidden overflow-visible rounded-3xl border border-slate-200 bg-white shadow-sm lg:block">
       <table className="w-full min-w-[1050px] border-collapse text-left">
         <thead className="border-b border-slate-200 bg-slate-50/80">
           <tr>
@@ -254,8 +287,8 @@ export function AdminCompaniesTable({
                   <div className="relative inline-block text-left">
                     <button
                       type="button"
-                      onClick={() =>
-                        setOpenActionId(isMenuOpen ? null : company.id)
+                      onClick={(event) =>
+                        toggleActionMenu(company.id, isMenuOpen, event.currentTarget)
                       }
                       className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-700 shadow-sm transition hover:bg-slate-50"
                     >
@@ -275,7 +308,10 @@ export function AdminCompaniesTable({
                           onClick={() => setOpenActionId(null)}
                         />
 
-                        <div className="absolute right-0 z-50 mt-1.5 w-56 origin-top-right rounded-2xl border border-slate-200 bg-white p-1.5 text-left text-xs font-bold text-slate-700 shadow-xl ring-1 ring-black/5">
+                        <div
+                          className="fixed z-50 max-h-[calc(100vh-1rem)] w-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 text-left text-xs font-bold text-slate-700 shadow-xl ring-1 ring-black/5"
+                          style={actionMenuPosition ?? undefined}
+                        >
                           {/* Alternar Status */}
                           <button
                             type="button"
@@ -370,6 +406,19 @@ export function AdminCompaniesTable({
                           >
                             <History className="h-3.5 w-3.5" />
                             Ver Histórico Comercial
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenActionId(null);
+                              onDeleteCompany(company);
+                            }}
+                            disabled={isUpdating}
+                            className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-black text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Excluir empresa
                           </button>
 
                           {/* Links WhatsApp */}

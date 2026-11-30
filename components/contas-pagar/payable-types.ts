@@ -1,5 +1,5 @@
 export type ExpenseStatus = "Pending" | "Paid" | "Overdue";
-export type ExpenseFilterStatus = "All" | "Pending" | "Paid" | "Overdue";
+export type ExpenseFilterStatus = "All" | "Open" | "Pending" | "Paid" | "Overdue";
 export type ExpensePeriodShortcut =
   | "CurrentMonth"
   | "CurrentQuarter"

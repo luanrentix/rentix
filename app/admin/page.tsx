@@ -17,6 +17,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import {
   getAdminCompanies,
+  getAdminCompanyDeletionPreview,
   getAdminCompanyCommercialHistory,
   getAdminSummary,
   getAdminUsers,
@@ -24,6 +25,7 @@ import {
   reprocessAdminCommercialExpirations,
   updateAdminCompany,
   updateAdminUser,
+  deleteAdminCompany,
 } from "@/services/admin.service";
 import {
   getAdminSystemErrorLogs,
@@ -447,6 +449,41 @@ export default function AdminPage() {
             ? error.message
             : "Não foi possível alterar o status da empresa.",
       });
+    } finally {
+      setUpdatingCompanyId("");
+    }
+  }
+
+  async function handleDeleteCompany(company: AdminCompany) {
+    try {
+      setUpdatingCompanyId(company.id);
+      const preview = await getAdminCompanyDeletionPreview(company.id);
+      const total = Object.values(preview.counts).reduce((sum, count) => sum + count, 0);
+      const confirmed = await requestConfirmation({
+        title: "Excluir empresa definitivamente",
+        message: `A exclusão de “${getCompanyName(company)}” removerá aproximadamente ${total} registro(s), incluindo usuários, financeiro, vendas e arquivos. Esta ação não pode ser desfeita.`,
+        confirmLabel: "Continuar",
+        tone: "danger",
+      });
+      if (!confirmed) return;
+
+      const typedName = window.prompt(`Digite exatamente o nome da empresa para confirmar:\n${getCompanyName(company)}`);
+      if (typedName !== getCompanyName(company)) {
+        setToast({ type: "error", message: "O nome informado não confere. A empresa não foi excluída." });
+        return;
+      }
+      const confirmation = window.prompt("Digite EXCLUIR EMPRESA para remover todos os dados definitivamente.");
+      if (confirmation !== "EXCLUIR EMPRESA") {
+        setToast({ type: "error", message: "Confirmação inválida. A empresa não foi excluída." });
+        return;
+      }
+
+      await deleteAdminCompany(company.id, { companyName: typedName, confirmation });
+      setCompanies((current) => current.filter((item) => item.id !== company.id));
+      setToast({ type: "success", message: "Empresa e todos os dados vinculados foram excluídos." });
+      await loadAdminData();
+    } catch (error) {
+      setToast({ type: "error", message: error instanceof Error ? error.message : "Não foi possível excluir a empresa." });
     } finally {
       setUpdatingCompanyId("");
     }
@@ -933,6 +970,7 @@ export default function AdminPage() {
             onUpdateCommercialStatus={handleUpdateCompanyCommercialStatus}
             onQuickAction={handleQuickCommercialAction}
             onOpenHistory={handleOpenCommercialHistory}
+            onDeleteCompany={handleDeleteCompany}
           />
 
           <AdminCompaniesCards
@@ -944,6 +982,7 @@ export default function AdminPage() {
             onUpdateCommercialStatus={handleUpdateCompanyCommercialStatus}
             onQuickAction={handleQuickCommercialAction}
             onOpenHistory={handleOpenCommercialHistory}
+            onDeleteCompany={handleDeleteCompany}
           />
         </>
       )}

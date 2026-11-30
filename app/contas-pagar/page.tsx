@@ -55,7 +55,7 @@ export default function ContasPagarPage() {
 
   // Filtros
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ExpenseFilterStatus>("All");
+  const [statusFilter, setStatusFilter] = useState<ExpenseFilterStatus>("Open");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [selectedPersonId, setSelectedPersonId] = useState("all");
   const [selectedPropertyId, setSelectedPropertyId] = useState("all");
@@ -214,7 +214,7 @@ export default function ContasPagarPage() {
 
   function handleResetFilters() {
     setSearch("");
-    setStatusFilter("All");
+    setStatusFilter("Open");
     setCategoryFilter("all");
     setSelectedPersonId("all");
     setSelectedPropertyId("all");
@@ -223,7 +223,7 @@ export default function ContasPagarPage() {
 
   const hasActiveFilters =
     Boolean(search) ||
-    statusFilter !== "All" ||
+    statusFilter !== "Open" ||
     categoryFilter !== "all" ||
     selectedPersonId !== "all" ||
     selectedPropertyId !== "all" ||
@@ -235,7 +235,11 @@ export default function ContasPagarPage() {
   const filteredExpenses = useMemo(() => {
     return expenses.filter((expense) => {
       // Filtro de status
-      if (statusFilter !== "All" && expense.status !== statusFilter) {
+      if (statusFilter === "Open" && expense.status === "Paid") {
+        return false;
+      }
+
+      if (statusFilter !== "All" && statusFilter !== "Open" && expense.status !== statusFilter) {
         return false;
       }
 

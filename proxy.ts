@@ -21,7 +21,11 @@ export function proxy(request: NextRequest) {
     `connect-src 'self' ${apiOrigin} https://viacep.com.br https://brasilapi.com.br`,
     "img-src 'self' data: blob:",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
-    `style-src 'self' 'nonce-${nonce}' 'unsafe-inline'`,
+    // Os documentos de impressão são gerados em iframes/srcdoc e janelas about:blank.
+    // Esses contextos herdam a CSP da página; quando style-src possui nonce, o navegador
+    // ignora 'unsafe-inline' e bloqueia os estilos do documento gerado. Mantemos nonce
+    // estrito para scripts e liberamos somente estilos inline para preservar todos os impressos.
+    "style-src 'self' 'unsafe-inline'",
   ].join('; ');
 
   const requestHeaders = new Headers(request.headers);

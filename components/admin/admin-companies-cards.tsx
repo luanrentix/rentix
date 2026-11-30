@@ -10,6 +10,7 @@ import {
   Clock,
   Sparkles,
   AlertTriangle,
+  Trash2,
   ChevronDown,
   MessageCircle,
 } from "lucide-react";
@@ -49,6 +50,7 @@ interface AdminCompaniesCardsProps {
   ) => void;
   onQuickAction: (company: TrialCompany & { id: string }, action: QuickCommercialAction) => void;
   onOpenHistory: (company: AdminCompany) => void;
+  onDeleteCompany: (company: AdminCompany) => void;
 }
 
 export function AdminCompaniesCards({
@@ -60,6 +62,7 @@ export function AdminCompaniesCards({
   onUpdateCommercialStatus,
   onQuickAction,
   onOpenHistory,
+  onDeleteCompany,
 }: AdminCompaniesCardsProps) {
   const [openCardActionId, setOpenCardActionId] = useState<string | null>(null);
 
@@ -203,6 +206,15 @@ export function AdminCompaniesCards({
                   }`}
                 >
                   {company.isActive ? "Inativar" : "Ativar"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteCompany(company)}
+                  disabled={isUpdating}
+                  aria-label={`Excluir ${getCompanyName(company)}`}
+                  className="rounded-xl bg-red-600 p-2 text-white transition hover:bg-red-700 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

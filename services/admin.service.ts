@@ -95,6 +95,11 @@ export type AdminCommercialHistory = {
   createdAt: string;
 };
 
+export type AdminCompanyDeletionPreview = {
+  company: Pick<AdminCompany, 'id' | 'tradeName' | 'companyName'>;
+  counts: Record<string, number>;
+};
+
 export type AdminUserRole = 'SYSTEM_OWNER' | 'OWNER' | 'ADMIN' | 'MANAGER' | 'USER';
 
 export type ResetTestDataModule =
@@ -149,6 +154,17 @@ export async function getAdminCompanyCommercialHistory(companyId: string) {
   return apiFetch<AdminCommercialHistory[]>(
     `/admin/empresas/${companyId}/historico-comercial`,
   );
+}
+
+export async function getAdminCompanyDeletionPreview(companyId: string) {
+  return apiFetch<AdminCompanyDeletionPreview>(`/admin/empresas/${companyId}/exclusao-previa`);
+}
+
+export async function deleteAdminCompany(companyId: string, data: { companyName: string; confirmation: string }) {
+  return apiFetch<{ success: boolean }>(`/admin/empresas/${companyId}`, {
+    method: 'DELETE',
+    body: JSON.stringify(data),
+  });
 }
 
 export async function reprocessAdminCommercialExpirations() {

@@ -11,6 +11,9 @@ import type { ResetTestDataModule } from './dto/reset-test-data.dto';
 import type { UpdateAdminCompanyDto } from './dto/update-admin-company.dto';
 import type { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import type { CreateErrorLogDto } from './dto/create-error-log.dto';
+import type { DeleteCompanyDto } from './dto/delete-company.dto';
+import * as fs from 'fs/promises';
+import * as path from 'path';
 
 function addDays(date: Date, days: number) {
   const nextDate = new Date(date);
@@ -261,6 +264,211 @@ export class AdminService {
         accessState: getCompanyAccessState(companyData),
       };
     });
+  }
+
+  async getCompanyDeletionPreview(companyId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true, tradeName: true, companyName: true },
+    });
+    if (!company) throw new NotFoundException('Empresa nao encontrada.');
+
+    const [
+      users,
+      people,
+      properties,
+      contracts,
+      receivables,
+      payables,
+      scheduleItems,
+      bankAccounts,
+      files,
+      salesOrders,
+      salesProducts,
+      salesCustomers,
+      salesSellers,
+    ] = await Promise.all([
+      this.prisma.user.count({ where: { companyId } }),
+      this.prisma.person.count({ where: { companyId } }),
+      this.prisma.property.count({ where: { companyId } }),
+      this.prisma.contract.count({ where: { companyId } }),
+      this.prisma.contaReceber.count({ where: { companyId } }),
+      this.prisma.contaPagar.count({ where: { companyId } }),
+      this.prisma.scheduleItem.count({ where: { companyId } }),
+      this.prisma.bankAccount.count({ where: { companyId } }),
+      this.prisma.systemFile.count({ where: { companyId } }),
+      this.prisma.salesOrder.count({ where: { companyId } }),
+      this.prisma.salesProduct.count({ where: { companyId } }),
+      this.prisma.salesCustomer.count({ where: { companyId } }),
+      this.prisma.salesSeller.count({ where: { companyId } }),
+    ]);
+
+    return {
+      company,
+      counts: {
+        users,
+        people,
+        properties,
+        contracts,
+        receivables,
+        payables,
+        scheduleItems,
+        bankAccounts,
+        files,
+        salesOrders,
+        salesProducts,
+        salesCustomers,
+        salesSellers,
+      },
+    };
+  }
+
+  async deleteCompany(
+    currentUser: { id: string; companyId: string },
+    companyId: string,
+    data: DeleteCompanyDto,
+  ) {
+    if (companyId === currentUser.companyId) {
+      throw new ForbiddenException(
+        'A empresa do dono do sistema nao pode ser excluida por este painel.',
+      );
+    }
+    if (data.confirmation.trim() !== 'EXCLUIR EMPRESA') {
+      throw new BadRequestException('Confirmação de exclusão inválida.');
+    }
+
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        id: true,
+        tradeName: true,
+        companyName: true,
+        users: { select: { role: true } },
+      },
+    });
+    if (!company) throw new NotFoundException('Empresa nao encontrada.');
+    const companyName = company.tradeName || company.companyName || '';
+    if (data.companyName.trim() !== companyName) {
+      throw new BadRequestException('O nome da empresa informado não confere.');
+    }
+    if (company.users.some((user) => user.role === 'SYSTEM_OWNER')) {
+      throw new ForbiddenException(
+        'Não é permitido excluir uma empresa que possua dono do sistema.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const [receivables, payables, bankAccounts, salesOrders, salesProducts] =
+        await Promise.all([
+          tx.contaReceber.findMany({
+            where: { companyId },
+            select: { id: true },
+          }),
+          tx.contaPagar.findMany({
+            where: { companyId },
+            select: { id: true },
+          }),
+          tx.bankAccount.findMany({
+            where: { companyId },
+            select: { id: true },
+          }),
+          tx.salesOrder.findMany({
+            where: { companyId },
+            select: { id: true },
+          }),
+          tx.salesProduct.findMany({
+            where: { companyId },
+            select: { id: true },
+          }),
+        ]);
+      const receivableIds = receivables.map(({ id }) => id);
+      const payableIds = payables.map(({ id }) => id);
+      const bankAccountIds = bankAccounts.map(({ id }) => id);
+      const salesOrderIds = salesOrders.map(({ id }) => id);
+      const salesProductIds = salesProducts.map(({ id }) => id);
+
+      await tx.salesRefundSettlement.deleteMany({ where: { companyId } });
+      await tx.salesRefund.deleteMany({ where: { companyId } });
+      await tx.salesCreditAdjustment.deleteMany({ where: { companyId } });
+      await tx.salesCustomerCredit.deleteMany({ where: { companyId } });
+      await tx.salesCustomerRegistrationLink.deleteMany({
+        where: { companyId },
+      });
+      if (receivableIds.length)
+        await tx.pagamentoRecebido.deleteMany({
+          where: { chargeId: { in: receivableIds } },
+        });
+      if (payableIds.length)
+        await tx.pagamentoRealizado.deleteMany({
+          where: { expenseId: { in: payableIds } },
+        });
+      await tx.contaReceber.deleteMany({ where: { companyId } });
+      await tx.contaPagar.deleteMany({ where: { companyId } });
+      if (salesOrderIds.length) {
+        await tx.salesOrderEvent.deleteMany({
+          where: { orderId: { in: salesOrderIds } },
+        });
+        await tx.salesOrder.updateMany({
+          where: { companyId },
+          data: { originalOrderId: null },
+        });
+      }
+      await tx.salesOrder.deleteMany({ where: { companyId } });
+      if (bankAccountIds.length)
+        await tx.bankTransaction.deleteMany({
+          where: { bankAccountId: { in: bankAccountIds } },
+        });
+      await tx.bankAccount.deleteMany({ where: { companyId } });
+      if (salesProductIds.length) {
+        await tx.salesProductVariant.deleteMany({
+          where: { productId: { in: salesProductIds } },
+        });
+        await tx.salesStockMovement.deleteMany({
+          where: { productId: { in: salesProductIds } },
+        });
+        await tx.salesProductPriceHistory.deleteMany({
+          where: { productId: { in: salesProductIds } },
+        });
+      }
+      await tx.salesProduct.updateMany({
+        where: { companyId },
+        data: { parentProductId: null, gridId: null, supplierId: null },
+      });
+      await tx.salesProduct.deleteMany({ where: { companyId } });
+      await tx.salesProductGrid.deleteMany({ where: { companyId } });
+      await tx.salesProductCategory.deleteMany({ where: { companyId } });
+      await tx.salesProductBrand.deleteMany({ where: { companyId } });
+      await tx.salesProductUnit.deleteMany({ where: { companyId } });
+      await tx.salesSupplier.deleteMany({ where: { companyId } });
+      await tx.salesSeller.deleteMany({ where: { companyId } });
+      await tx.salesCustomer.deleteMany({ where: { companyId } });
+      await tx.salesOrderNumberReservation.deleteMany({ where: { companyId } });
+      await tx.salesPriceCompositionTemplate.deleteMany({
+        where: { companyId },
+      });
+      await tx.scheduleItem.deleteMany({ where: { companyId } });
+      await tx.propertyMovement.deleteMany({ where: { companyId } });
+      await tx.contract.deleteMany({ where: { companyId } });
+      await tx.property.deleteMany({ where: { companyId } });
+      await tx.person.deleteMany({ where: { companyId } });
+      await tx.sharedBankStatement.deleteMany({ where: { companyId } });
+      await tx.supportTicket.deleteMany({ where: { companyId } });
+      await tx.systemFile.deleteMany({ where: { companyId } });
+      await tx.systemErrorLog.deleteMany({ where: { companyId } });
+      await tx.commercialHistory.deleteMany({ where: { companyId } });
+      await tx.appSettings.deleteMany({ where: { companyId } });
+      await tx.userSession.deleteMany({ where: { companyId } });
+      await tx.user.deleteMany({ where: { companyId } });
+      await tx.company.delete({ where: { id: companyId } });
+    });
+
+    await fs
+      .rm(path.join(process.cwd(), 'uploads', companyId), {
+        recursive: true,
+        force: true,
+      })
+      .catch(() => undefined);
+    return { success: true };
   }
 
   findCompanyCommercialHistory(companyId: string) {

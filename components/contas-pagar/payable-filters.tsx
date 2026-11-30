@@ -152,6 +152,7 @@ export function PayableFilters({
               onChange={(e) => onStatusFilterChange(e.target.value as ExpenseFilterStatus)}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-3 py-2.5 text-xs font-bold text-slate-700 outline-none transition focus:border-red-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
+              <option value="Open">Aberto</option>
               <option value="All">Todas as situações</option>
               <option value="Pending">Em Aberto / No Prazo</option>
               <option value="Overdue">Vencidas</option>

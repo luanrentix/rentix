@@ -43,6 +43,18 @@ function getApiBaseUrl() {
   return productionApiUrl;
 }
 
+function getSameOriginApiBaseUrl() {
+  if (typeof window === 'undefined') return null;
+
+  const currentHost = window.location.hostname;
+  const isLocalhost = currentHost === 'localhost' || currentHost === '127.0.0.1';
+  if (isLocalhost || currentHost.startsWith('192.168.') || currentHost.startsWith('10.')) {
+    return null;
+  }
+
+  return `${window.location.origin}/backend-api`;
+}
+
 type RequestOptions = RequestInit & {
   auth?: boolean;
   cacheTtlMs?: number;
@@ -190,16 +202,30 @@ async function executeApiFetch<TResponse>(
 
   let response: Response;
 
+  const requestInit = { ...options, headers };
+
   try {
-    response = await fetchWithReadRetry(`${apiBaseUrl}${endpoint}`, {
-      ...options,
-      headers,
-    });
+    response = await fetchWithReadRetry(`${apiBaseUrl}${endpoint}`, requestInit);
   } catch (error) {
-    throw new Error(
-      `Nao foi possivel conectar a API em ${apiBaseUrl}. Verifique se o backend esta online e acessivel.`,
-      { cause: error },
-    );
+    const sameOriginApiBaseUrl = getSameOriginApiBaseUrl();
+    if (!sameOriginApiBaseUrl) {
+      throw new Error(
+        `Nao foi possivel conectar a API em ${apiBaseUrl}. Verifique se o backend esta online e acessivel.`,
+        { cause: error },
+      );
+    }
+
+    try {
+      response = await fetchWithReadRetry(
+        `${sameOriginApiBaseUrl}${endpoint}`,
+        requestInit,
+      );
+    } catch (proxyError) {
+      throw new Error(
+        `Nao foi possivel conectar a API em ${apiBaseUrl}. Verifique se o backend esta online e acessivel.`,
+        { cause: proxyError },
+      );
+    }
   }
 
   if (!response.ok) {
