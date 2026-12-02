@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+
 import { canPrintLocally } from "@/services/authorize-action";
 import QRCode from "qrcode";
 

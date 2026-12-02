@@ -1,6 +1,6 @@
 "use client";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Printer, ShieldAlert, Loader2, Building2, Calendar, FileText } from "lucide-react";

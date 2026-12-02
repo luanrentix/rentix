@@ -437,8 +437,14 @@ function ReportsContent() {
         report.rows.length > 0 && (
           <section className="rounded-xl border p-4">
             <h2 className="mb-4 font-bold">Evolução do saldo — página atual</h2>
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-72 min-w-0">
+              <ResponsiveContainer
+                width="100%"
+                height="100%"
+                minWidth={0}
+                minHeight={288}
+                debounce={100}
+              >
                 <LineChart
                   data={report.rows.map((row) => ({
                     period: row[0],

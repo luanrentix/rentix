@@ -7,8 +7,10 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { UserSessionsService } from './user-sessions.service';
 import { LoginEmpresaUsuarioDto } from './dto/login-empresa-usuario.dto';
@@ -41,6 +43,25 @@ export class AutenticacaoController {
     private readonly prisma: PrismaService,
   ) {}
 
+  private setSessionCookie(response: Response, token: string) {
+    response.cookie('contrx_session', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+  }
+
+  private clearSessionCookie(response: Response) {
+    response.clearCookie('contrx_session', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+  }
+
   @Get('verificar-email')
   @UseGuards(RateLimitGuard)
   async checkEmail(@Query('email') email: string) {
@@ -56,29 +77,43 @@ export class AutenticacaoController {
 
   @Post('login')
   @UseGuards(RateLimitGuard)
-  async login(@Body() data: LoginDto, @Headers('user-agent') device?: string) {
-    return this.authService.login(data, device);
+  async login(
+    @Body() data: LoginDto,
+    @Headers('user-agent') device: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.login(data, device);
+    this.setSessionCookie(response, result.accessToken);
+    return { user: result.user };
   }
 
   @Post('login-usuario')
   @UseGuards(RateLimitGuard)
-  loginCompanyUser(
+  async loginCompanyUser(
     @Body() data: LoginEmpresaUsuarioDto,
-    @Headers('user-agent') device?: string,
+    @Headers('user-agent') device: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.authService.loginCompanyUser(data, device);
+    const result = await this.authService.loginCompanyUser(data, device);
+    this.setSessionCookie(response, result.accessToken);
+    return { user: result.user };
   }
 
   @Post('logout')
   @UseGuards(JwtGuardAutenticacao)
-  logout(@CurrentUser() user: UsuarioAutenticado) {
-    return this.sessions.revoke(
+  async logout(
+    @CurrentUser() user: UsuarioAutenticado,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.sessions.revoke(
       user.companyId,
       user.id,
       user.id,
       undefined,
       user.sessionId,
     );
+    this.clearSessionCookie(response);
+    return result;
   }
 
   @Get('empresa-codigo')
@@ -119,9 +154,12 @@ export class AutenticacaoController {
   @UseGuards(RateLimitGuard)
   async createAccount(
     @Body() data: CriarContaDto,
-    @Headers('user-agent') device?: string,
+    @Headers('user-agent') device: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.authService.createAccount(data, device);
+    const result = await this.authService.createAccount(data, device);
+    this.setSessionCookie(response, result.accessToken);
+    return { user: result.user };
   }
 
   @Post('recuperar-senha')

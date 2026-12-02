@@ -1223,10 +1223,7 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
     const productId = randomUUID();
     return this.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRawUnsafe(
-          'SELECT "id" FROM "empresas" WHERE "id" = $1 FOR UPDATE',
-          companyId,
-        );
+        await tx.$queryRaw`SELECT "id" FROM "empresas" WHERE "id" = ${companyId} FOR UPDATE`;
         if (actorId)
           await tx.$queryRaw`SELECT set_config('contrx.price_actor_id', ${actorId}, true)`;
         if (actorId)
@@ -3467,7 +3464,7 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
         'Informe uma validade futura para o orçamento.',
       );
     return {
-      completedAt: finalizedSale ? new Date() : null,
+      completedAt: finalizedSale ? this.resolveSaleDate(data.saleDate) : null,
       expiresAt,
       installments: data.installments ?? 1,
       sellerId: seller?.id ?? null,
@@ -3504,6 +3501,28 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
           }
         : {}),
     };
+  }
+
+  private resolveSaleDate(value?: string) {
+    if (!value) return new Date();
+    const date = new Date(`${value}T12:00:00-04:00`);
+    const localDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Manaus',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Manaus',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (!Number.isFinite(date.getTime()) || localDate !== value)
+      throw new BadRequestException('Informe uma data de venda válida.');
+    if (value > today)
+      throw new BadRequestException('A data da venda não pode ser futura.');
+    return date;
   }
 
   async getCustomerCredit(companyId: string, customerId: string) {
@@ -3942,6 +3961,7 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
     order: Prisma.SalesOrderGetPayload<Record<string, never>>,
     installments: number,
   ) {
+    const transactionDate = order.completedAt ?? new Date();
     if (
       order.status !== 'CONCLUIDA' ||
       !['VENDA', 'TROCA'].includes(order.saleType)
@@ -3956,8 +3976,8 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
           description: `DEVOLUÇÃO DA VENDA #${order.number}`,
           category: 'DEVOLUÇÕES DE VENDAS',
           amount: order.total.neg(),
-          issueDate: new Date(),
-          dueDate: new Date(),
+          issueDate: transactionDate,
+          dueDate: transactionDate,
           status: order.returnDisposition === 'CREDIT' ? 'PENDING' : 'PAID',
           manual: false,
         },
@@ -3986,7 +4006,7 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
         await tx.pagamentoRealizado.create({
           data: {
             expenseId: payable.id,
-            paidAt: new Date(),
+            paidAt: transactionDate,
             method,
             amountPaid: order.total.neg(),
             note: 'REEMBOLSO POR TROCA/DEVOLUÇÃO',
@@ -3999,8 +4019,8 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
             status: 'CONFIRMED',
             amount: order.total.neg(),
             description: `REEMBOLSO DA DEVOLUÇÃO #${order.number}`,
-            competenceDate: new Date(),
-            paymentDate: new Date(),
+            competenceDate: transactionDate,
+            paymentDate: transactionDate,
             category: 'DEVOLUÇÕES DE VENDAS',
             referenceType: 'SALES_RETURN',
             referenceId: order.id,
@@ -4036,7 +4056,7 @@ export class VendasService implements OnModuleInit, OnModuleDestroy {
       CARTAO_CREDITO: 'CREDIT_CARD',
       SALDO_CLIENTE: 'OTHER',
     };
-    const now = new Date();
+    const now = transactionDate;
     for (const [method, value] of Object.entries(parts)) {
       if (value <= 0) continue;
       const credit = method === 'CREDIARIO';

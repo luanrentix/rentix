@@ -72,7 +72,6 @@ export type CompanyAccessState = {
 };
 
 export type LoginResponse = {
-  accessToken: string;
   user: AuthUser;
 };
 
@@ -124,7 +123,7 @@ export async function resetPasswordRequest(
 }
 
 export async function verifySessionRequest(): Promise<{ active: boolean; user?: Pick<AuthUser, 'name' | 'role' | 'permissions' | 'actionPermissions'> }> {
-  return apiFetch('/autenticacao/sessao', { skipCache: true });
+  return apiFetch('/autenticacao/sessao', { auth: false, skipCache: true });
 }
 
 export async function checkEmailExistsRequest(

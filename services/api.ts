@@ -132,15 +132,6 @@ function dispatchSessionReplaced(message = SESSION_REPLACED_NOTICE) {
   );
 }
 
-function getStoredToken() {
-  if (typeof window === 'undefined') return null;
-
-  return (
-    localStorage.getItem('contrx_token') ||
-    localStorage.getItem(`${LEGACY_STORAGE_PREFIX}_token`)
-  );
-}
-
 function delay(ms: number) {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -202,7 +193,7 @@ async function executeApiFetch<TResponse>(
 
   let response: Response;
 
-  const requestInit = { ...options, headers };
+  const requestInit = { ...options, headers, credentials: 'include' as const };
 
   try {
     response = await fetchWithReadRetry(`${apiBaseUrl}${endpoint}`, requestInit);
@@ -233,16 +224,14 @@ async function executeApiFetch<TResponse>(
     const errorMessage =
       errorBody?.message || `Request failed with status ${response.status}`;
 
-    if (response.status === 401 && options.auth !== false && token) {
+    if (response.status === 401 && options.auth !== false) {
       const sessionMessage = errorBody?.code === 'NEW_LOGIN' || (!errorBody?.code && isSessionReplacedMessage(String(errorMessage)))
         ? SESSION_REPLACED_NOTICE
         : SESSION_EXPIRED_NOTICE;
 
       // Respostas pendentes continuam sendo erros de sessão após o logout.
       // Apenas a sessão que originou a requisição pode ser encerrada.
-      if (getStoredToken() === token) {
-        dispatchSessionReplaced(sessionMessage);
-      }
+      dispatchSessionReplaced(sessionMessage);
       throw new SessionReplacedError(sessionMessage);
     }
 
@@ -283,7 +272,7 @@ export async function apiFetch<TResponse>(
 ): Promise<TResponse> {
   const method = String(options.method || 'GET').toUpperCase();
   const isGet = method === 'GET' || method === 'HEAD';
-  const token = getStoredToken();
+  const token = null;
 
   // Cache em memória para requisições GET
   if (isGet && !options.skipCache && options.cacheTtlMs !== 0) {

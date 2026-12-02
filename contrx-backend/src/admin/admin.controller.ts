@@ -7,8 +7,12 @@ import {
   Patch,
   Post,
   Query,
+  Req,
+  Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { JwtGuardAutenticacao } from '../autenticacao/guards/jwt-autenticacao.guard';
 import { CurrentUser } from '../autenticacao/decorators/usuario-atual.decorator';
 import type { UsuarioAutenticado } from '../autenticacao/types/usuario-autenticado.type';
@@ -25,6 +29,23 @@ import { RateLimitGuard } from '../autenticacao/guards/rate-limit.guard';
 @UseGuards(JwtGuardAutenticacao)
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
+
+  private getCookie(request: Request, name: string) {
+    const match = (request.headers.cookie || '').match(
+      new RegExp(`(?:^|;\\s*)${name}=([^;]+)`),
+    );
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  private setSessionCookie(response: Response, name: string, token: string) {
+    response.cookie(name, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+  }
 
   @Get('resumo')
   @UseGuards(SystemOwnerGuard)
@@ -68,11 +89,43 @@ export class AdminController {
 
   @Post('usuarios/:id/impersonar')
   @UseGuards(SystemOwnerGuard)
-  impersonateUser(
+  async impersonateUser(
     @CurrentUser() user: UsuarioAutenticado,
     @Param('id') id: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.adminService.impersonateUser(user.id, id);
+    const currentSession = this.getCookie(request, 'contrx_session');
+    if (!currentSession) {
+      throw new UnauthorizedException(
+        'Sessao de administrador nao encontrada.',
+      );
+    }
+    const result = await this.adminService.impersonateUser(user.id, id);
+    this.setSessionCookie(response, 'contrx_impersonator', currentSession);
+    this.setSessionCookie(response, 'contrx_session', result.accessToken);
+    return { user: result.user };
+  }
+
+  @Post('impersonacao/encerrar')
+  stopImpersonation(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const originalSession = this.getCookie(request, 'contrx_impersonator');
+    if (!originalSession) {
+      throw new UnauthorizedException(
+        'Nenhuma personificacao ativa foi encontrada.',
+      );
+    }
+    this.setSessionCookie(response, 'contrx_session', originalSession);
+    response.clearCookie('contrx_impersonator', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+    return { success: true };
   }
 
   @Patch('empresas/:id')

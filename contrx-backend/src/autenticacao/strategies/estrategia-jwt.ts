@@ -18,6 +18,12 @@ type JwtPayload = {
   sessionId?: string;
 };
 
+function extractSessionCookie(request: { headers?: { cookie?: string } }) {
+  const cookieHeader = request.headers?.cookie || '';
+  const match = cookieHeader.match(/(?:^|;\s*)contrx_session=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 const DATABASE_CONNECTION_ERROR_MESSAGE =
   'Banco de dados indisponivel. Verifique se DATABASE_URL/DIRECT_URL estao corretas e se o banco esta online.';
 
@@ -73,7 +79,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
 
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: ExtractJwt.fromExtractors([
+        extractSessionCookie,
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
+      ]),
       ignoreExpiration: false,
       secretOrKey: jwtSecret,
     });

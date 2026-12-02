@@ -69,6 +69,7 @@ export class CardPaymentDto {
 }
 
 export class CriarVendaDto {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) saleDate?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expiresAt?: string;
   @IsOptional() @Matches(/^[A-Z0-9]{6,32}$/) voucherCode?: string;
   @IsOptional()

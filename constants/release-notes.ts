@@ -16,6 +16,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.0.27",
+    date: "01 de Dezembro de 2026",
+    title: "Sessao protegida e preparacao segura de release",
+    subtitle: "A autenticacao passou a proteger tokens contra acesso por scripts do navegador.",
+    highlights: [
+      { category: "seguranca", title: "Sessao em cookie HttpOnly", description: "Tokens de acesso nao sao mais persistidos no armazenamento local do navegador." },
+      { category: "seguranca", title: "Personificacao protegida", description: "A sessao original do administrador permanece em cookie HttpOnly durante o suporte temporario." },
+      { category: "correcao", title: "Preflight de release", description: "A lista de arquivos da versao 1.0.27 impede a inclusao acidental de arquivos fora do escopo aprovado." },
+    ],
+  },
+  {
     version: "1.0.26",
     date: "24 de Novembro de 2026",
     title: "Vales de crédito, auditoria de produtos e otimização VPS",

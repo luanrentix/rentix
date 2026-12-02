@@ -743,15 +743,9 @@ export default function AdminPage() {
       const res = await impersonateAdminUser(impersonatingUser.id);
 
       // Salvar token e dados do master para restauração posterior
-      const currentToken = localStorage.getItem("contrx_token");
-      const currentUser = localStorage.getItem("contrx_user");
-      if (currentToken) localStorage.setItem("contrx_impersonator_token", currentToken);
-      if (currentUser) localStorage.setItem("contrx_impersonator_user", currentUser);
+      sessionStorage.setItem("contrx_impersonating", "true");
 
       // Definir novo token de impersonação
-      localStorage.setItem("contrx_token", res.accessToken);
-      localStorage.setItem("contrx_user", JSON.stringify(res.user));
-      localStorage.setItem("contrx_company_id", res.user.companyId);
 
       setToast({
         type: "success",

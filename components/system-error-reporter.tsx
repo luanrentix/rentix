@@ -6,6 +6,15 @@ import { reportSystemErrorLog } from "@/services/system-logs.service";
 
 const DEDUPLICATION_WINDOW_MS = 30_000;
 
+// O navegador emite estes avisos durante ciclos legítimos de layout, por exemplo
+// quando um gráfico responsivo recalcula o seu tamanho. Eles não representam uma
+// falha da aplicação e não devem abrir ocorrências no painel de suporte.
+function isHarmlessResizeObserverMessage(message: string) {
+  return /ResizeObserver loop (completed with undelivered notifications|limit exceeded)\.?/i.test(
+    message,
+  );
+}
+
 export default function SystemErrorReporter() {
   const { user } = useAuth();
   const recent = useRef(new Map<string, number>());
@@ -15,6 +24,7 @@ export default function SystemErrorReporter() {
 
     const report = (message: string, stackTrace?: string) => {
       const normalizedMessage = message.trim().slice(0, 2000) || "Erro inesperado no navegador";
+      if (isHarmlessResizeObserverMessage(normalizedMessage)) return;
       const key = `${window.location.pathname}:${normalizedMessage}`;
       const now = Date.now();
       if ((recent.current.get(key) || 0) + DEDUPLICATION_WINDOW_MS > now) return;

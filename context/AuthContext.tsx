@@ -20,7 +20,7 @@ import {
   logoutRequest,
   verifySessionRequest,
 } from '@/services/auth';
-import { isSessionReplacedError } from '@/services/api';
+import { invalidateApiCache, isSessionReplacedError } from '@/services/api';
 import {
   removeCompanyStorageItem,
   setCompanyStorageItem,
@@ -39,12 +39,9 @@ type AuthContextData = {
 
 const AuthContext = createContext<AuthContextData | undefined>(undefined);
 
-const TOKEN_STORAGE_KEY = 'contrx_token';
 const USER_STORAGE_KEY = 'contrx_user';
 const LEGACY_STORAGE_PREFIX = ['ren', 'tix'].join('');
-const LEGACY_TOKEN_STORAGE_KEY = `${LEGACY_STORAGE_PREFIX}_token`;
 const LEGACY_USER_STORAGE_KEY = `${LEGACY_STORAGE_PREFIX}_user`;
-const LOCAL_BACKUP_TOKEN = 'contrx-local-backup-token';
 const AUTH_NOTICE_STORAGE_KEY = 'contrx_auth_notice';
 const SESSION_REPLACED_EVENT = 'contrx-session-replaced';
 const SESSION_REPLACED_MESSAGE =
@@ -63,38 +60,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const isHandlingSessionReplacementRef = useRef(false);
 
   const clearStoredAuth = useCallback(() => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    invalidateApiCache();
+    localStorage.removeItem('contrx_token');
     localStorage.removeItem(USER_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(`${LEGACY_STORAGE_PREFIX}_token`);
     localStorage.removeItem(LEGACY_USER_STORAGE_KEY);
   }, []);
 
   useEffect(() => {
-    const storedToken =
-      localStorage.getItem(TOKEN_STORAGE_KEY) ||
-      localStorage.getItem(LEGACY_TOKEN_STORAGE_KEY);
-    const storedUser =
-      localStorage.getItem(USER_STORAGE_KEY) ||
-      localStorage.getItem(LEGACY_USER_STORAGE_KEY);
-
-    if (storedToken === LOCAL_BACKUP_TOKEN) {
-      clearStoredAuth();
-      setIsLoading(false);
-      return;
-    }
-
-    if (storedToken && storedUser) {
-      try {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser) as AuthUser);
-        localStorage.setItem(TOKEN_STORAGE_KEY, storedToken);
-        localStorage.setItem(USER_STORAGE_KEY, storedUser);
-      } catch {
-        clearStoredAuth();
-      }
-    }
-
-    setIsLoading(false);
+    clearStoredAuth();
+    void verifySessionRequest()
+      .then((response) => {
+        if (response.user) setUser(response.user as AuthUser);
+      })
+      .catch(() => undefined)
+      .finally(() => setIsLoading(false));
   }, [clearStoredAuth]);
 
   useEffect(() => {
@@ -123,7 +103,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [clearStoredAuth, router, user?.companyId]);
 
   useEffect(() => {
-    if (!token || !user) return;
+    if (!user) return;
 
     let isCheckingSession = false;
 
@@ -133,11 +113,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
       try {
         isCheckingSession = true;
         const response = await verifySessionRequest();
-        if (response.user && localStorage.getItem(TOKEN_STORAGE_KEY) === token) setUser(current => {
+        if (response.user) setUser(current => {
           if (!current) return current;
           const next = { ...current, ...response.user };
           if (JSON.stringify(next) === JSON.stringify(current)) return current;
-          localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
           return next;
         });
       } catch (error) {
@@ -164,28 +143,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(sessionCheckInterval);
     };
-  }, [token, user]);
+  }, [user]);
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key !== TOKEN_STORAGE_KEY && event.key !== USER_STORAGE_KEY) return;
-      const nextToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-      const nextUser = localStorage.getItem(USER_STORAGE_KEY);
-      try { setToken(nextToken); setUser(nextUser ? JSON.parse(nextUser) : null); } catch { clearStoredAuth(); setToken(null); setUser(null); }
-      if (!nextToken) router.push('/login');
+      if (event.key !== USER_STORAGE_KEY) return;
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [clearStoredAuth, router]);
 
   const finishLogin = useCallback(async (response: Awaited<ReturnType<typeof loginRequest>>) => {
+    invalidateApiCache();
 
-    localStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(response.user));
     localStorage.removeItem('contrx_show_trial_login_notice');
 
     isHandlingSessionReplacementRef.current = false;
-    setToken(response.accessToken);
+    setToken('cookie');
     setUser(response.user);
 
     // Configuracao inicial pertence ao cadastro de empresa, nunca ao login.
@@ -198,8 +172,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const createAccount = useCallback(async (data: CreateAccountRequest) => {
     const response = await createAccountRequest(data);
 
-    localStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(response.user));
+    invalidateApiCache();
+
     setCompanyStorageItem(
       response.user.companyId,
       'contrx_onboarding_pending',
@@ -207,7 +181,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     );
 
     isHandlingSessionReplacementRef.current = false;
-    setToken(response.accessToken);
+    setToken('cookie');
     setUser(response.user);
   }, []);
 
@@ -227,7 +201,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     () => ({
       user,
       token,
-      isAuthenticated: Boolean(token && user),
+      isAuthenticated: Boolean(user),
       isLoading,
       login,
       loginCompanyUser,

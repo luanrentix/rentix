@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { LogOut, Shield } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { stopAdminImpersonation } from "@/services/admin.service";
 
 export function AdminImpersonateBanner() {
   const router = useRouter();
@@ -13,8 +14,8 @@ export function AdminImpersonateBanner() {
   useEffect(() => {
     function checkImpersonation() {
       if (typeof window === "undefined") return;
-      const backupToken = localStorage.getItem("contrx_impersonator_token");
-      const currentUserStr = localStorage.getItem("contrx_user");
+      const backupToken = sessionStorage.getItem("contrx_impersonating");
+      const currentUserStr = JSON.stringify({ name: "Suporte", companyName: "Empresa" });
 
       if (backupToken && currentUserStr) {
         try {
@@ -37,16 +38,13 @@ export function AdminImpersonateBanner() {
 
   if (!isImpersonating) return null;
 
-  function handleExitImpersonation() {
-    const backupToken = localStorage.getItem("contrx_impersonator_token");
-    const backupUser = localStorage.getItem("contrx_impersonator_user");
-
-    if (backupToken && backupUser) {
-      localStorage.setItem("contrx_token", backupToken);
-      localStorage.setItem("contrx_user", backupUser);
-      localStorage.removeItem("contrx_impersonator_token");
-      localStorage.removeItem("contrx_impersonator_user");
+  async function handleExitImpersonation() {
+    try {
+      await stopAdminImpersonation();
+      sessionStorage.removeItem("contrx_impersonating");
       window.location.href = "/admin";
+    } catch {
+      router.push("/login");
     }
   }
 

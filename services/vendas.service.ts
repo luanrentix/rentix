@@ -602,6 +602,7 @@ export async function getSalesOrders(all = false) {
   }
 }
 export type SaveSalesOrderInput = {
+  saleDate?: string;
   expiresAt?: string;
   cashTender?: string;
   refundConfirmed?: boolean;

@@ -135,6 +135,13 @@ const money = (value: string | number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     Number(value || 0),
   );
+const manausDateInput = (value = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Manaus",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(value);
 const field =
   "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 outline-none transition focus:border-[var(--primary-color)] focus:ring-2 focus:ring-[var(--primary-bg-light)]";
 const saleTypeOptions = [
@@ -243,6 +250,7 @@ function VendasScreen() {
   const [seller, setSeller] = useState("");
   const [customer, setCustomer] = useState("");
   const [saleType, setSaleType] = useState("VENDA");
+  const [saleDate, setSaleDate] = useState(() => manausDateInput());
   const [bankAccounts, setBankAccounts] = useState<SalesReceivingAccount[]>([]);
   const [bankAccountId, setBankAccountId] = useState("");
   const receivingAccountId = bankAccountId || bankAccounts[0]?.id || "";
@@ -876,13 +884,7 @@ function VendasScreen() {
       : saleNumberLoading
         ? "Obtendo número..."
         : "Indisponível";
-  const today = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Manaus",
-  }).format(
-    editingOrder
-      ? new Date(editingOrder.completedAt || editingOrder.createdAt)
-      : new Date(),
-  );
+  const today = manausDateInput();
   const openSearch = openSearches[openFilter] || "";
   const openDates = listFilters[openFilter] || emptyOrderFilters;
   const { startDate, endDate, status: listStatus } = openDates;
@@ -1440,6 +1442,7 @@ function VendasScreen() {
         sellerName: registeredSellers.find((item) => item.id === seller)!.name,
         customerName: saleCustomer.name,
         saleType,
+        saleDate,
         expiresAt: saleType === "ORCAMENTO" ? budgetExpiry : undefined,
         items: cart.map((line) => ({
           productId: line.product.id,
@@ -1545,6 +1548,7 @@ function VendasScreen() {
         ?.id || "",
     );
     setSaleType("VENDA");
+    setSaleDate(manausDateInput());
     setPayment("DINHEIRO");
     setMessage("");
     setError("");
@@ -1672,6 +1676,7 @@ function VendasScreen() {
     setBankAccountId(order.bankAccountId || "");
     setInstallments(order.installments ?? 1);
     setCurrentEditOrderId(order.id);
+    setSaleDate(manausDateInput(new Date(order.completedAt || order.createdAt)));
     setSeller(order.sellerId || "");
     setCustomer(
       order.customerId ||
@@ -2117,9 +2122,15 @@ function VendasScreen() {
                       <span className="text-xs font-black uppercase text-slate-600 dark:text-slate-300">
                         Data
                       </span>
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 px-3 py-2 text-sm">
-                        {today}
-                      </div>
+                      <input
+                        type="date"
+                        className={field}
+                        value={saleDate}
+                        max={today}
+                        required
+                        onChange={(event) => setSaleDate(event.target.value)}
+                        aria-label="Data da venda"
+                      />
                     </div>
                     <div className="space-y-1">
                       <span className="text-xs font-black uppercase text-slate-600 dark:text-slate-300">
