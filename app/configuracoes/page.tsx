@@ -18,7 +18,11 @@ import {
   setCompanyStorageItem,
 } from "@/services/company-storage";
 import { getAppSettings, saveAppSettings } from "@/services/settings.service";
-import { setCachedAppSettings, getCachedThemeSettings } from "@/services/settings-cache";
+import {
+  getCachedThemeSettings,
+  publishAppSettingsUpdate,
+  setCachedAppSettings,
+} from "@/services/settings-cache";
 import {
   readThemeSettingsFromStorage,
   saveThemeSettingsLocally,
@@ -729,14 +733,29 @@ export default function ConfiguracoesPage() {
   }
 
   async function handleSaveCompanySettings() {
+    if (!companyId) {
+      setCompanySettingsError("Empresa do usuário não encontrada. Faça login novamente.");
+      return;
+    }
+
     setIsSavingCompanySettings(true);
     setSuccessMessage("");
     setCompanySettingsError("");
     try {
-      await saveAppSettings({
-        companyId: companyId || "",
+      const savedSettings = await saveAppSettings({
+        companyId,
         companySettings,
       });
+      publishAppSettingsUpdate({
+        ...savedSettings,
+        companyId,
+        companySettings,
+      });
+      setCompanyStorageItem(
+        companyId,
+        "contrx_business_mode",
+        companySettings.ramoAtividade,
+      );
       setInitialCompanySettings(companySettings);
       setSettingsConnectionError("");
       setIsSaveSuccessModalOpen(true);

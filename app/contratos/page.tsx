@@ -372,64 +372,6 @@ export default function ContractsPage() {
       }).catch(console.warn);
 
       // Prepara payload de faturamento para o Contas a Receber
-      const receivableSchedule = getContractReceivableSchedule(saved);
-      if (companyId) {
-        const monthlyAmount = Number(saved.rentValue || 0);
-        const totalAmount = receivableSchedule.reduce(
-          (total, item) => total + Number(item.amount || 0),
-          0
-        );
-        const firstInstallment = receivableSchedule[0] || { dueDate: saved.startDate };
-
-        setCompanyStorageItem(
-          companyId,
-          RECEIVABLE_FROM_CONTRACT_STORAGE_KEY,
-          JSON.stringify({
-            contractId: String(saved.id),
-            tenantId: String(saved.tenantId),
-            tenantName:
-              saved.tenantName ||
-              tenants.find((t) => String(t.id) === String(saved.tenantId))?.name ||
-              "",
-            propertyId: String(saved.propertyId),
-            propertyName:
-              saved.propertyName ||
-              properties.find((p) => String(p.id) === String(saved.propertyId))?.name ||
-              "",
-            amount: monthlyAmount,
-            monthlyAmount,
-            totalAmount,
-            issueDate: saved.startDate,
-            dueDate: firstInstallment.dueDate,
-            endDate: saved.endDate,
-            installmentQuantity: receivableSchedule.length || 1,
-          })
-        );
-
-        // Prepara dados para o agendamento posterior na Agenda
-        setCompanyStorageItem(
-          companyId,
-          CONTRACT_SCHEDULE_DRAFT_KEY,
-          JSON.stringify({
-            contractId: String(saved.id),
-            tenantId: String(saved.tenantId),
-            tenantName:
-              saved.tenantName ||
-              tenants.find((t) => String(t.id) === String(saved.tenantId))?.name ||
-              "",
-            propertyId: String(saved.propertyId),
-            propertyName:
-              saved.propertyName ||
-              properties.find((p) => String(p.id) === String(saved.propertyId))?.name ||
-              "",
-            startDate: saved.startDate,
-            endDate: saved.endDate,
-            checkInTime: saved.checkInTime || defaultCheckInTime,
-            checkOutTime: saved.checkOutTime || defaultCheckOutTime,
-            isTemporaryRental: Boolean(saved.isTemporaryRental),
-          })
-        );
-      }
 
       // Fecha o formulário de cadastro
       handleCloseFormModal();
@@ -878,7 +820,7 @@ export default function ContractsPage() {
                 const targetId = postCreateFlowContract.id;
                 setPrintContract(null);
                 setPostCreateFlowContract(null);
-                window.location.href = `/contas-receber?fromContract=1&contractId=${encodeURIComponent(String(targetId))}`;
+                window.location.href = `/contas-receber?filterContractId=${encodeURIComponent(String(targetId))}`;
               }
             : undefined
         }
@@ -887,7 +829,7 @@ export default function ContractsPage() {
           setPrintContract(null);
           setPostCreateFlowContract(null);
           if (pendingFlow) {
-            window.location.href = `/contas-receber?fromContract=1&contractId=${encodeURIComponent(String(pendingFlow.id))}`;
+            window.location.href = `/contas-receber?filterContractId=${encodeURIComponent(String(pendingFlow.id))}`;
           }
         }}
       />

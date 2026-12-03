@@ -18,9 +18,11 @@ import {
 } from "@/services/company-storage";
 import { getAppSettings, getAppRuntimeSettings, saveAppSettings } from "@/services/settings.service";
 import {
+  APP_SETTINGS_UPDATED_EVENT,
   getCachedCompanySettings,
   getCachedThemeSettings,
   getCachedUserSettings,
+  publishAppSettingsUpdate,
   setCachedAppSettings,
 } from "@/services/settings-cache";
 import {
@@ -920,6 +922,54 @@ export default function AppShell({ children }: AppShellProps) {
   }, [companyId, loadSettings, loadSettingsFromLocalStorage]);
 
   useEffect(() => {
+    function handleSettingsUpdate(event: Event) {
+      const settings = (event as CustomEvent<{
+        companyId?: string;
+        companySettings?: Record<string, unknown>;
+        themeSettings?: Partial<ThemeSettings>;
+        userSettings?: Partial<UserSettings>;
+      }>).detail;
+
+      if (!settings || (settings.companyId && settings.companyId !== companyId)) return;
+
+      if (settings.companySettings) {
+        const nextCompanySettings = settings.companySettings;
+        setCompanySettings({
+          ...defaultCompanySettings,
+          ...nextCompanySettings,
+          logo: String(
+            nextCompanySettings.logo ||
+              nextCompanySettings.logoUrl ||
+              nextCompanySettings.logoBase64 ||
+              nextCompanySettings.companyLogo ||
+              "",
+          ),
+        } as CompanySettings);
+        setCompanyStorageItem(
+          companyId,
+          "contrx_business_mode",
+          nextCompanySettings.ramoAtividade === "CONFECCOES"
+            ? "CONFECCOES"
+            : "OUTRO",
+        );
+      }
+
+      if (settings.themeSettings) {
+        setThemeSettings(normalizeThemeSettings(settings.themeSettings));
+      }
+
+      if (settings.userSettings) {
+        setUserSettings((current) => ({ ...current, ...settings.userSettings }));
+      }
+
+      if (companyId) setSettingsCompanyId(companyId);
+    }
+
+    window.addEventListener(APP_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
+    return () => window.removeEventListener(APP_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
+  }, [companyId]);
+
+  useEffect(() => {
     const scopedSidebarLock = getCompanyStorageItem(
       companyId,
       "contrx_sidebar_locked",
@@ -1128,7 +1178,7 @@ export default function AppShell({ children }: AppShellProps) {
       }),
     );
     saveThemeSettingsLocally(themeSettings, companyId);
-    setCachedAppSettings({
+    publishAppSettingsUpdate({
       userSettings: {
         ...userSettings,
         email: lockedUserEmail,
@@ -1230,13 +1280,22 @@ export default function AppShell({ children }: AppShellProps) {
                 onClick={handleCloseMobileSidebar}
                 className="flex min-w-0 flex-1 items-center justify-center transition hover:opacity-90"
               >
-                <Image
-                  src={isSidebarOpen ? "/contrx-logo-horizontal.png" : "/contrx-symbol.png"}
-                  alt="Contrx"
-                  width={2250}
-                  height={880}
-                  className={`object-contain transition-all duration-300 ease-in-out ${isSidebarOpen ? "h-[4.5rem] w-52 lg:h-20 lg:w-56" : "h-11 w-14 lg:h-11 lg:w-14"}`}
-                />
+                {companySettings.logo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={companySettings.logo}
+                    alt={`Logo ${companyDisplayName}`}
+                    className={`object-contain transition-all duration-300 ${isSidebarOpen ? "h-[4.5rem] w-52 lg:h-20 lg:w-56" : "h-11 w-14 lg:h-11 lg:w-14"}`}
+                  />
+                ) : (
+                  <Image
+                    src={isSidebarOpen ? "/contrx-logo-horizontal.png" : "/contrx-symbol.png"}
+                    alt="Contrx"
+                    width={2250}
+                    height={880}
+                    className={`object-contain transition-all duration-300 ease-in-out ${isSidebarOpen ? "h-[4.5rem] w-52 lg:h-20 lg:w-56" : "h-11 w-14 lg:h-11 lg:w-14"}`}
+                  />
+                )}
               </Link>
               <button
                 type="button"

@@ -68,30 +68,12 @@ export type Contract = {
 export type CreateContractDto = {
   propertyId: string;
   tenantId: string;
-
-  propertyName?: string;
-  tenantName?: string;
-
   startDate: string;
   endDate: string;
   rentValue: number;
-
-  status?: ContractStatus;
-
-  deletedAt?: string | null;
-  statusReason?: string | null;
-  statusReasonType?: ContractStatusReasonType | null;
-  statusReasonAt?: string | null;
-
   isTemporaryRental?: boolean;
   checkInTime?: string;
   checkOutTime?: string;
-
-  renewedAt?: string | null;
-  renewalHistory?: ContractRenewalRecord[];
-
-  finishedAt?: string | null;
-  finishReason?: string | null;
 };
 
 export type UpdateContractDto = Partial<CreateContractDto>;
@@ -192,10 +174,7 @@ export async function getSharedContract(id: string) {
 function normalizeContractPayload<
   TData extends CreateContractDto | UpdateContractDto,
 >(data: TData) {
-  return uppercaseFields(data, [
-    'propertyName',
-    'tenantName',
-    'statusReason',
-    'finishReason',
-  ]);
+  // Os nomes de bem/locatário e os motivos são campos de leitura. Eles não
+  // pertencem mais ao DTO aceito pela API e não devem voltar no payload.
+  return data;
 }

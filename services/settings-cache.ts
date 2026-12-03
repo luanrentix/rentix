@@ -6,6 +6,7 @@ type CachedSettings = { companyId?: string } & Pick<
 >;
 
 let cachedSettings: CachedSettings = {};
+export const APP_SETTINGS_UPDATED_EVENT = 'contrx-app-settings-updated';
 
 export function setCachedAppSettings(settings: CachedSettings) {
   cachedSettings = {
@@ -14,6 +15,18 @@ export function setCachedAppSettings(settings: CachedSettings) {
       : cachedSettings),
     ...settings,
   };
+}
+
+export function publishAppSettingsUpdate(settings: CachedSettings) {
+  setCachedAppSettings(settings);
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<CachedSettings>(APP_SETTINGS_UPDATED_EVENT, {
+        detail: settings,
+      }),
+    );
+  }
 }
 
 export function getCachedCompanySettings(companyId?: string) {

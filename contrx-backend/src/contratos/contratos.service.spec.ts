@@ -54,7 +54,15 @@ describe('ContratosService', () => {
         update: jest.fn(),
         create: jest.fn(),
       },
+      property: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'property-1',
+          assetCategory: 'PROPERTY',
+        }),
+        update: jest.fn(),
+      },
       contract: {
+        findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue(contract),
         update: jest.fn().mockResolvedValue({
           ...contract,
@@ -161,7 +169,7 @@ describe('ContratosService', () => {
     });
   });
 
-  it('cria contrato ativo sem gerar parcelas financeiras automaticamente', async () => {
+  it('cria contrato ativo com parcelas e agendamentos na mesma transacao', async () => {
     const { service, tx } = createService({
       company: {
         findUnique: jest.fn().mockResolvedValue({ id: 'company-1' }),
@@ -178,7 +186,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
-          isTenant: false,
+          isTenant: true,
         }),
       },
       contract: {
@@ -208,7 +216,8 @@ describe('ContratosService', () => {
     );
 
     expect(tx.contract.create).toHaveBeenCalled();
-    expect(tx.contaReceber.create).not.toHaveBeenCalled();
+    expect(tx.contaReceber.create).toHaveBeenCalledTimes(3);
+    expect(tx.scheduleItem.create).toHaveBeenCalledTimes(2);
   });
 
   it('permite contrato temporario do mesmo bem quando o periodo nao conflita', async () => {
@@ -229,6 +238,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
+          isTenant: true,
         }),
       },
       contract: {
@@ -268,7 +278,45 @@ describe('ContratosService', () => {
       },
     });
     expect(tx.contract.create).toHaveBeenCalled();
-    expect(tx.contaReceber.create).not.toHaveBeenCalled();
+    expect(tx.contaReceber.create).toHaveBeenCalledTimes(1);
+    expect(tx.scheduleItem.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('bloqueia pessoa ativa que nao esta marcada como inquilino', async () => {
+    const { service, transactionMock } = createService({
+      company: { findUnique: jest.fn().mockResolvedValue({ id: 'company-1' }) },
+      property: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'property-1',
+          companyId: 'company-1',
+          isActive: true,
+          title: 'Imovel',
+        }),
+      },
+      person: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'tenant-1',
+          companyId: 'company-1',
+          status: 'ACTIVE',
+          isTenant: false,
+        }),
+      },
+      contract: { findFirst: jest.fn().mockResolvedValue(null) },
+    } as Partial<PrismaService>);
+
+    await expect(
+      service.create(
+        {
+          propertyId: 'property-1',
+          tenantId: 'tenant-1',
+          startDate: '2026-09-01',
+          endDate: '2026-09-05',
+          rentValue: 1000,
+        },
+        'company-1',
+      ),
+    ).rejects.toThrow('Pessoa nao marcada como inquilino');
+    expect(transactionMock).not.toHaveBeenCalled();
   });
 
   it('permite contrato padrao quando o mesmo bem tem apenas contrato temporario ativo', async () => {
@@ -289,6 +337,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
+          isTenant: true,
         }),
       },
       contract: {
@@ -355,6 +404,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
+          isTenant: true,
         }),
       },
       contract: {
@@ -409,6 +459,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
+          isTenant: true,
         }),
       },
       contract: {
@@ -460,6 +511,7 @@ describe('ContratosService', () => {
           id: 'tenant-1',
           companyId: 'company-1',
           status: 'ACTIVE',
+          isTenant: true,
         }),
       },
       contract: {

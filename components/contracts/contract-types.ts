@@ -672,23 +672,12 @@ export function buildContractPayload(contract: Contract): CreateContractDto | Up
   return {
     propertyId: contract.propertyId,
     tenantId: contract.tenantId,
-    propertyName: contract.propertyName,
-    tenantName: contract.tenantName,
     startDate: contract.startDate,
     endDate: contract.endDate,
     rentValue: Number(contract.rentValue || 0),
-    status: mapContractStatusToApi(contract.status || "Active"),
-    deletedAt: contract.deletedAt || null,
-    statusReason: contract.statusReason || null,
-    statusReasonType: mapContractStatusReasonTypeToApi(contract.statusReasonType),
-    statusReasonAt: contract.statusReasonAt || null,
     isTemporaryRental: contract.isTemporaryRental ?? false,
     checkInTime: contract.checkInTime || "",
     checkOutTime: contract.checkOutTime || "",
-    renewedAt: contract.renewedAt || null,
-    renewalHistory: contract.renewalHistory || [],
-    finishedAt: contract.finishedAt || null,
-    finishReason: contract.finishReason || null,
   };
 }
 

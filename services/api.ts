@@ -59,6 +59,8 @@ type RequestOptions = RequestInit & {
   auth?: boolean;
   cacheTtlMs?: number;
   skipCache?: boolean;
+  timeoutMs?: number;
+  retryAttempts?: number;
 };
 
 type ApiCacheEntry = {
@@ -91,6 +93,7 @@ const SESSION_REPLACED_NOTICE =
   'Sua sessão foi encerrada porque o limite de acessos foi atingido em outro dispositivo.';
 const READ_RETRY_DELAY_MS = 600;
 const READ_RETRY_ATTEMPTS = 5;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 export class SessionReplacedError extends Error {
   constructor(message = SESSION_REPLACED_NOTICE) {
@@ -142,23 +145,38 @@ async function fetchWithReadRetry(
   url: string,
   init: RequestInit,
   attempts = READ_RETRY_ATTEMPTS,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 ) {
   const method = String(init.method || 'GET').toUpperCase();
   const canRetry = method === 'GET' || method === 'HEAD';
   let lastError: unknown;
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const abortFromCaller = () => controller.abort();
+    init.signal?.addEventListener('abort', abortFromCaller, { once: true });
+
     try {
-      return await fetch(url, init);
+      return await fetch(url, { ...init, signal: controller.signal });
     } catch (error) {
-      lastError = error;
+      lastError = timedOut
+        ? new Error('A requisição excedeu o tempo máximo de espera.')
+        : error;
 
       if (!canRetry || attempt === attempts - 1) {
-        throw error;
+        throw lastError;
       }
-
-      await delay(READ_RETRY_DELAY_MS);
+    } finally {
+      clearTimeout(timeout);
+      init.signal?.removeEventListener('abort', abortFromCaller);
     }
+
+    await delay(READ_RETRY_DELAY_MS);
   }
 
   throw lastError;
@@ -177,10 +195,11 @@ async function executeApiFetch<TResponse>(
     );
   }
 
-  const headers = new Headers(options.headers);
+  const { timeoutMs, retryAttempts, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers);
 
   // Não sobrescrever Content-Type se for FormData
-  if (!(options.body instanceof FormData)) {
+  if (!(fetchOptions.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   } else {
     // Para FormData, o navegador precisa definir o Content-Type automaticamente com o boundary correto.
@@ -193,10 +212,21 @@ async function executeApiFetch<TResponse>(
 
   let response: Response;
 
-  const requestInit = { ...options, headers, credentials: 'include' as const };
+  const requestInit = {
+    ...fetchOptions,
+    headers,
+    credentials: 'include' as const,
+  };
+  const attempts = retryAttempts ?? READ_RETRY_ATTEMPTS;
+  const requestTimeoutMs = timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
   try {
-    response = await fetchWithReadRetry(`${apiBaseUrl}${endpoint}`, requestInit);
+    response = await fetchWithReadRetry(
+      `${apiBaseUrl}${endpoint}`,
+      requestInit,
+      attempts,
+      requestTimeoutMs,
+    );
   } catch (error) {
     const sameOriginApiBaseUrl = getSameOriginApiBaseUrl();
     if (!sameOriginApiBaseUrl) {
@@ -210,6 +240,8 @@ async function executeApiFetch<TResponse>(
       response = await fetchWithReadRetry(
         `${sameOriginApiBaseUrl}${endpoint}`,
         requestInit,
+        attempts,
+        requestTimeoutMs,
       );
     } catch (proxyError) {
       throw new Error(

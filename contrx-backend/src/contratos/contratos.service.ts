@@ -9,7 +9,7 @@ import {
   FinancialAccountStatus,
   Prisma,
 } from '@prisma/client';
-import { toUpperText, uppercaseFields } from '../common/text-normalization';
+import { toUpperText } from '../common/text-normalization';
 import { PrismaService } from '../prisma/prisma.service';
 import { CriarContratoDto } from './dto/criar-contrato.dto';
 import { AtualizarContratoDto } from './dto/atualizar-contrato.dto';
@@ -20,11 +20,14 @@ import {
 
 type CriarContratoDataWithCompany = CriarContratoDto & {
   companyId: string;
+  propertyName: string;
+  tenantName: string;
 };
 
 const TRANSACTION_OPTIONS = {
   maxWait: 10000,
   timeout: 30000,
+  isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
 };
 
 @Injectable()
@@ -38,7 +41,7 @@ export class ContratosService {
       companyId,
     };
 
-    await this.validateContractRelations(
+    const relations = await this.validateContractRelations(
       data.companyId,
       data.propertyId,
       data.tenantId,
@@ -54,17 +57,37 @@ export class ContratosService {
     );
 
     return this.prisma.$transaction(async (tx) => {
+      // Revalida dentro de uma transação serializável para impedir que duas
+      // requisições concorrentes criem locações conflitantes para o mesmo bem.
+      await this.ensurePropertyHasNoConflictingActiveContract(
+        data.companyId,
+        data.propertyId,
+        data.startDate,
+        data.endDate,
+        data.isTemporaryRental ?? false,
+        undefined,
+        tx,
+      );
+
       const contract = await tx.contract.create({
-        data: this.buildCreateData(data),
+        data: this.buildCreateData({
+          ...data,
+          propertyName: relations.property.title,
+          tenantName: relations.tenant.name,
+        }),
         include: this.defaultInclude,
       });
 
-      if (tx.property?.update) {
+      if (!contract.isTemporaryRental && tx.property?.update) {
         await tx.property.update({
           where: { id: data.propertyId },
           data: { operationalStatus: 'RENTED' },
         });
       }
+
+      await this.syncOpenReceivablesFromContract(tx, contract);
+      await this.upsertContractStartScheduleItem(tx, contract);
+      await this.upsertContractDueScheduleItem(tx, contract);
 
       return contract;
     }, TRANSACTION_OPTIONS);
@@ -120,23 +143,21 @@ export class ContratosService {
       this.formatDateForInput(currentContract.endDate);
     const nextRentValue =
       updateContractDto.rentValue ?? Number(currentContract.rentValue || 0);
-    const nextStatus = updateContractDto.status ?? currentContract.status;
     const nextIsTemporaryRental =
       updateContractDto.isTemporaryRental ?? currentContract.isTemporaryRental;
 
     await this.validateCompany(nextCompanyId);
     this.validateContractInput(nextStartDate, nextEndDate, nextRentValue);
 
-    if (
+    const relations =
       nextPropertyId !== currentContract.propertyId ||
       nextTenantId !== currentContract.tenantId
-    ) {
-      await this.validateContractRelations(
-        nextCompanyId,
-        nextPropertyId,
-        nextTenantId,
-      );
-    }
+        ? await this.validateContractRelations(
+            nextCompanyId,
+            nextPropertyId,
+            nextTenantId,
+          )
+        : undefined;
 
     if (
       nextPropertyId !== currentContract.propertyId ||
@@ -155,17 +176,10 @@ export class ContratosService {
       );
     }
 
-    if (
-      nextStatus === ContractStatus.FINISHED &&
-      currentContract.status !== ContractStatus.FINISHED
-    ) {
-      await this.assertContractHasNoOpenReceivables(id, companyId);
-    }
-
     return this.prisma.$transaction(async (tx) => {
       const contract = await tx.contract.update({
         where: { id },
-        data: this.buildUpdateData(updateContractDto),
+        data: this.buildUpdateData(updateContractDto, relations),
         include: this.defaultInclude,
       });
 
@@ -658,6 +672,8 @@ export class ContratosService {
     ].join('\n');
     const data = {
       title: 'Vencimento de contrato',
+      personId: contract.tenantId,
+      propertyId: contract.propertyId,
       customerName: contract.tenantName || 'Pessoa nao informada',
       propertyName: contract.propertyName || 'Bem/ativo nao informado',
       date: contract.endDate,
@@ -676,7 +692,15 @@ export class ContratosService {
         where: { id: existingScheduleItem.id },
         data,
       });
+      return;
     }
+
+    await tx.scheduleItem.create({
+      data: {
+        companyId: contract.companyId,
+        ...data,
+      },
+    });
   }
 
   private async upsertContractStartScheduleItem(
@@ -717,6 +741,8 @@ export class ContratosService {
 
     const data = {
       title,
+      personId: contract.tenantId,
+      propertyId: contract.propertyId,
       customerName: contract.tenantName || 'Pessoa não informada',
       propertyName: contract.propertyName || 'Bem/ativo não informado',
       date: contract.startDate,
@@ -935,6 +961,14 @@ export class ContratosService {
     if (tenant.status !== 'ACTIVE') {
       throw new BadRequestException('Pessoa inativa nao pode ser usada.');
     }
+
+    if (!tenant.isTenant) {
+      throw new BadRequestException(
+        'Pessoa nao marcada como inquilino nao pode ser usada em contratos.',
+      );
+    }
+
+    return { property, tenant };
   }
 
   private async ensurePropertyHasNoConflictingActiveContract(
@@ -944,11 +978,12 @@ export class ContratosService {
     endDateValue: string,
     isTemporaryRental: boolean,
     ignoredContractId?: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
   ) {
     const startDate = this.parseDate(startDateValue, 'Data inicial invalida.');
     const endDate = this.parseDate(endDateValue, 'Data final invalida.');
 
-    const property = await this.prisma.property.findFirst({
+    const property = await client.property.findFirst({
       where: { id: propertyId, companyId },
       select: { id: true, assetCategory: true },
     });
@@ -976,7 +1011,7 @@ export class ContratosService {
             },
           ],
         };
-    const existingContract = await this.prisma.contract.findFirst({
+    const existingContract = await client.contract.findFirst({
       where: {
         companyId,
         propertyId,
@@ -1004,8 +1039,8 @@ export class ContratosService {
       company: { connect: { id: createContractDto.companyId } },
       property: { connect: { id: createContractDto.propertyId } },
       tenant: { connect: { id: createContractDto.tenantId } },
-      propertyName: createContractDto.propertyName || null,
-      tenantName: createContractDto.tenantName || null,
+      propertyName: createContractDto.propertyName,
+      tenantName: createContractDto.tenantName,
       startDate: this.parseDate(
         createContractDto.startDate,
         'Data inicial invalida.',
@@ -1015,21 +1050,18 @@ export class ContratosService {
         'Data final invalida.',
       ),
       rentValue: new Prisma.Decimal(createContractDto.rentValue),
-      status: createContractDto.status ?? ContractStatus.ACTIVE,
-      deletedAt: this.parseOptionalDate(createContractDto.deletedAt),
-      statusReason: createContractDto.statusReason || null,
-      statusReasonType: createContractDto.statusReasonType ?? null,
-      statusReasonAt: this.parseOptionalDate(createContractDto.statusReasonAt),
+      status: ContractStatus.ACTIVE,
+      deletedAt: null,
+      statusReason: null,
+      statusReasonType: null,
+      statusReasonAt: null,
       isTemporaryRental: createContractDto.isTemporaryRental ?? false,
       checkInTime: createContractDto.checkInTime || null,
       checkOutTime: createContractDto.checkOutTime || null,
-      renewedAt: this.parseOptionalDate(createContractDto.renewedAt),
-      renewalHistory:
-        createContractDto.renewalHistory === undefined
-          ? Prisma.JsonNull
-          : createContractDto.renewalHistory,
-      finishedAt: this.parseOptionalDate(createContractDto.finishedAt),
-      finishReason: createContractDto.finishReason || null,
+      renewedAt: null,
+      renewalHistory: Prisma.JsonNull,
+      finishedAt: null,
+      finishReason: null,
     };
   }
 
@@ -1055,6 +1087,7 @@ export class ContratosService {
 
   private buildUpdateData(
     updateContractDto: AtualizarContratoDto,
+    relations?: { property: { title: string }; tenant: { name: string } },
   ): Prisma.ContractUpdateInput {
     const normalizedData = this.normalizeContractData(updateContractDto);
 
@@ -1065,14 +1098,8 @@ export class ContratosService {
       tenant: normalizedData.tenantId
         ? { connect: { id: normalizedData.tenantId } }
         : undefined,
-      propertyName:
-        normalizedData.propertyName !== undefined
-          ? normalizedData.propertyName || null
-          : undefined,
-      tenantName:
-        normalizedData.tenantName !== undefined
-          ? normalizedData.tenantName || null
-          : undefined,
+      propertyName: relations?.property.title,
+      tenantName: relations?.tenant.name,
       startDate:
         normalizedData.startDate !== undefined
           ? this.parseDate(normalizedData.startDate, 'Data inicial invalida.')
@@ -1085,23 +1112,6 @@ export class ContratosService {
         normalizedData.rentValue !== undefined
           ? new Prisma.Decimal(normalizedData.rentValue)
           : undefined,
-      status: normalizedData.status,
-      deletedAt:
-        normalizedData.deletedAt !== undefined
-          ? this.parseOptionalDate(normalizedData.deletedAt)
-          : undefined,
-      statusReason:
-        normalizedData.statusReason !== undefined
-          ? normalizedData.statusReason || null
-          : undefined,
-      statusReasonType:
-        normalizedData.statusReasonType !== undefined
-          ? normalizedData.statusReasonType
-          : undefined,
-      statusReasonAt:
-        normalizedData.statusReasonAt !== undefined
-          ? this.parseOptionalDate(normalizedData.statusReasonAt)
-          : undefined,
       isTemporaryRental: normalizedData.isTemporaryRental,
       checkInTime:
         normalizedData.checkInTime !== undefined
@@ -1111,34 +1121,13 @@ export class ContratosService {
         normalizedData.checkOutTime !== undefined
           ? normalizedData.checkOutTime || null
           : undefined,
-      renewedAt:
-        normalizedData.renewedAt !== undefined
-          ? this.parseOptionalDate(normalizedData.renewedAt)
-          : undefined,
-      renewalHistory:
-        normalizedData.renewalHistory !== undefined
-          ? normalizedData.renewalHistory
-          : undefined,
-      finishedAt:
-        normalizedData.finishedAt !== undefined
-          ? this.parseOptionalDate(normalizedData.finishedAt)
-          : undefined,
-      finishReason:
-        normalizedData.finishReason !== undefined
-          ? normalizedData.finishReason || null
-          : undefined,
     };
   }
 
   private normalizeContractData<
     TData extends CriarContratoDto | AtualizarContratoDto,
   >(data: TData) {
-    return uppercaseFields(data, [
-      'propertyName',
-      'tenantName',
-      'statusReason',
-      'finishReason',
-    ]);
+    return data;
   }
 
   private parseDate(value: string, errorMessage: string) {
