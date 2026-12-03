@@ -901,8 +901,10 @@ export default function AppShell({ children }: AppShellProps) {
       }
 
       const savedMode = getCompanyStorageItem(currentCompanyId, "contrx_business_mode");
-      if (savedMode !== "CONFECCOES" && savedMode !== "OUTRO") throw new Error("Configuração da empresa indisponível.");
-      setCompanySettings({ ...defaultCompanySettings, ramoAtividade: savedMode });
+      setCompanySettings({
+        ...defaultCompanySettings,
+        ramoAtividade: savedMode === "CONFECCOES" ? "CONFECCOES" : "OUTRO",
+      });
       loadSettingsFromLocalStorage();
     }
   }, [loadSettingsFromLocalStorage, user]);
@@ -915,6 +917,15 @@ export default function AppShell({ children }: AppShellProps) {
 
     let active = true;
     setSettingsError(false);
+    // As preferências não podem bloquear o conteúdo da aplicação. Enquanto a
+    // API responde, libera uma configuração segura e a atualiza em seguida.
+    const savedMode = getCompanyStorageItem(companyId, "contrx_business_mode");
+    setCompanySettings((current) => ({
+      ...defaultCompanySettings,
+      ...current,
+      ramoAtividade: savedMode === "CONFECCOES" ? "CONFECCOES" : "OUTRO",
+    }));
+    setSettingsCompanyId(companyId);
     void loadSettings(companyId).then(() => {
       if (active) setSettingsCompanyId(companyId);
     }).catch(() => { if (active) setSettingsError(true); });
