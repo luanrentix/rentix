@@ -25,6 +25,7 @@ const releasePaths = new Set([
   'components/admin/modals/admin-impersonate-banner.tsx',
   'components/contracts/contract-types.ts',
   'components/layout/app-shell.tsx',
+  'app/configuracoes/components/CompanySettingsTab.tsx',
   'components/system-error-reporter.tsx',
   'constants/release-notes.ts',
   'context/AuthContext.tsx',

@@ -99,7 +99,7 @@ export const CompanySettingsTab: React.FC<CompanySettingsTabProps> = ({
                 Logotipo da Empresa
               </h3>
               <p className="mt-1 text-xs text-slate-500 leading-relaxed max-w-md">
-                Formatos aceitos: PNG, JPG, WebP ou SVG (máx. 2 MB). Essa imagem é impressa em recibos e cabeçalhos de contratos.
+                Formatos aceitos: PNG, JPG, WebP ou SVG (máx. 2 MB). A imagem é otimizada automaticamente antes do envio e usada em recibos e cabeçalhos de contratos.
               </p>
               {logoUploadError && (
                 <p className="mt-2 text-xs font-bold text-red-600">{logoUploadError}</p>

@@ -102,6 +102,63 @@ function getInitialLetters(name: string) {
   return `${nameParts[0].charAt(0)}${nameParts[nameParts.length - 1].charAt(0)}`.toUpperCase();
 }
 
+// A logo é persistida dentro do JSON de configurações. Base64 acrescenta cerca
+// de 33% ao arquivo original; manter o Data URL abaixo deste limite evita que
+// proxies com limite de 1 MB rejeitem o salvamento com HTTP 413.
+const maxPersistedCompanyLogoLength = 600 * 1024;
+const maxCompanyLogoDimension = 1200;
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Não foi possível ler a imagem."));
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Não foi possível ler a imagem."));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(source: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Não foi possível processar esta imagem."));
+    image.src = source;
+  });
+}
+
+async function optimizeCompanyLogo(file: File) {
+  const source = await readFileAsDataUrl(file);
+  const image = await loadImage(source);
+  const originalWidth = image.naturalWidth || image.width;
+  const originalHeight = image.naturalHeight || image.height;
+  if (!originalWidth || !originalHeight) {
+    throw new Error("A imagem escolhida não possui dimensões válidas.");
+  }
+
+  let scale = Math.min(1, maxCompanyLogoDimension / Math.max(originalWidth, originalHeight));
+  let quality = 0.86;
+
+  for (let attempt = 0; attempt < 7; attempt += 1) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(originalWidth * scale));
+    canvas.height = Math.max(1, Math.round(originalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Não foi possível preparar a imagem.");
+
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const optimizedLogo = canvas.toDataURL("image/webp", quality);
+    if (optimizedLogo.length <= maxPersistedCompanyLogoLength) return optimizedLogo;
+
+    quality = Math.max(0.5, quality - 0.1);
+    scale *= 0.78;
+  }
+
+  throw new Error("Não foi possível reduzir a logo para um tamanho seguro. Escolha uma imagem mais simples.");
+}
+
 function formatDocument(value: string) {
   const digits = value.replace(/\D/g, "").slice(0, 14);
   if (digits.length <= 11) {
@@ -639,7 +696,7 @@ export default function ConfiguracoesPage() {
   }, [themeSettings.mode, themeSettings.accent]);
 
   // Handlers para Cadastro da Empresa
-  function handleSelectCompanyLogo(event: ChangeEvent<HTMLInputElement>) {
+  async function handleSelectCompanyLogo(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -652,15 +709,18 @@ export default function ConfiguracoesPage() {
       event.target.value = "";
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCompanySettings((prev) => ({ ...prev, logo: reader.result as string }));
-        setLogoUploadError("");
-      }
+    setLogoUploadError("Otimizando a logo para envio seguro...");
+    try {
+      const optimizedLogo = await optimizeCompanyLogo(file);
+      setCompanySettings((prev) => ({ ...prev, logo: optimizedLogo }));
+      setLogoUploadError("");
+    } catch (error) {
+      setLogoUploadError(
+        error instanceof Error ? error.message : "Não foi possível processar a imagem.",
+      );
+    } finally {
       event.target.value = "";
-    };
-    reader.readAsDataURL(file);
+    }
   }
 
   function handleRemoveCompanyLogo() {
@@ -760,10 +820,11 @@ export default function ConfiguracoesPage() {
       setSettingsConnectionError("");
       setIsSaveSuccessModalOpen(true);
     } catch (error) {
+      const message = error instanceof Error ? error.message : "Erro ao salvar cadastro da empresa.";
       setCompanySettingsError(
-        error instanceof Error
-          ? error.message
-          : "Erro ao salvar cadastro da empresa.",
+        /status 413\b/i.test(message)
+          ? "A logo ainda ficou maior que o limite aceito pelo servidor. Escolha uma imagem menor e tente novamente."
+          : message,
       );
     } finally {
       setIsSavingCompanySettings(false);
